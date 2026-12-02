@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           python packaging/stamp_build.py
-          $v = (Get-Content core/build_info.json | ConvertFrom-Json).version
+          $v = (Get-Content app/core/build_info.json | ConvertFrom-Json).version
           "version=$v" >> $env:GITHUB_OUTPUT
       - name: Build OmniGrab.exe (recipe in packaging/OmniGrab.spec)
         shell: cmd
@@ -99,7 +99,7 @@ jobs:
         run: |
           {
             if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
-            echo "OmniGrab for Windows 10 and 11: downloads, converts, Subtitle Studio and the clip studio."
+            echo "OmniGrab for Windows: downloads, converts, Subtitle Studio and the clip studio."
             echo 'Windows may show "Windows protected your PC" because the app is not signed yet. Choose More info, then Run anyway.'
             echo
             echo "OmniGrab-version: $VERSION"
