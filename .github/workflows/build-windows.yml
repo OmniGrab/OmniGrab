@@ -1,0 +1,115 @@
+# Builds OmniGrab.exe and the Setup installer on a free Windows machine from GitHub.
+# Open the Actions tab, pick "Build Windows app" and press "Run workflow".
+# After 10 to 15 minutes the installers appear under "Artifacts" at the bottom of the run.
+# To send an update to everyone who has OmniGrab: tick "Publish as an update" when you press Run workflow
+# (or push any tag). The build then goes on the Releases page, and every installed OmniGrab shows an
+# "update is ready" popup within a day (core/update.py reads the version and checksums written below).
+name: Build Windows app
+permissions:
+  contents: write
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish as an update (installed apps will offer it)"
+        type: boolean
+        default: false
+      notes:
+        description: "What changed (shown in the update popup)"
+        type: string
+        default: ""
+  push:
+    tags: ["*"]
+jobs:
+  security:
+    # Security checks run first; the build stops if any of them fails.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scan the code (bandit) and the dependencies (pip-audit)
+        run: |
+          python -m pip install -q bandit pip-audit "yt-dlp[default]"
+          bandit -c pyproject.toml -r . -q
+          { sed 's/ *#.*//' requirements.txt | grep -v '^$'; echo pyinstaller; } > /tmp/req.txt
+          pip-audit -r /tmp/req.txt --progress-spinner off
+      - name: Attack checks against the local server and the clip studio
+        run: |
+          python -m pip install -q -r requirements.txt
+          python tests/security_test.py app
+
+  build:
+    needs: [security]
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tools
+        shell: pwsh
+        run: python -m pip install -U -r requirements.txt pyinstaller
+      - name: Stamp the version and the update source
+        id: stamp
+        shell: pwsh
+        run: |
+          python packaging/stamp_build.py
+          $v = (Get-Content core/build_info.json | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Build OmniGrab.exe (recipe in packaging/OmniGrab.spec)
+        shell: cmd
+        run: python -m PyInstaller --noconfirm --clean packaging/OmniGrab.spec
+      - name: Check the exe
+        shell: pwsh
+        run: |
+          if (!(Test-Path dist/OmniGrab/OmniGrab.exe)) { throw "OmniGrab.exe was not made" }
+          "{0:N0} MB" -f ((Get-ChildItem dist/OmniGrab -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Make the installer and portable zip
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          New-Item -ItemType Directory -Force release | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q packaging/OmniGrab.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Compress-Archive -Path dist/OmniGrab/* -DestinationPath "release/OmniGrab-Windows-Portable.zip" -Force
+          Get-ChildItem release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniGrab
+          path: release/*
+          compression-level: 0
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniGrab
+          path: out
+      - name: Write the update details (version and checksums the app checks)
+        env:
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          {
+            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            echo "OmniGrab for Windows 10 and 11: downloads, converts, Subtitle Studio and the clip studio."
+            echo 'Windows may show "Windows protected your PC" because the app is not signed yet. Choose More info, then Run anyway.'
+            echo
+            echo "OmniGrab-version: $VERSION"
+            (cd out && for f in *; do echo "sha256 $(sha256sum "$f" | cut -d' ' -f1)  $f"; done)
+          } > body.md
+          cat body.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: OmniGrab ${{ needs.build.outputs.version }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', needs.build.outputs.version) }}
+          make_latest: true
+          files: out/*
+          body_path: body.md

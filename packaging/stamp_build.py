@@ -1,0 +1,46 @@
+"""Writes app/core/build_info.json before PyInstaller runs, so the built app knows its version and where updates come from.
+
+version: the build time in UTC (2026.11.24.0941). Every new build is newer than the one before, so there is
+         no version number to remember to change.
+repo:    the GitHub repository (owner/name), in this order:
+         1. OMNIGRAB_REPO, if set   2. GITHUB_REPOSITORY (set by GitHub Actions)   3. the git "origin" remote
+         With no repository the app simply never checks for updates.
+"""
+import json
+import os
+import re
+import subprocess  # nosec B404 - only "git remote get-url origin"
+import sys
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def repo():
+    for v in (os.environ.get("OMNIGRAB_REPO"), os.environ.get("GITHUB_REPOSITORY")):
+        if v and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", v.strip()):
+            return v.strip()
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True,  # nosec B603 B607
+                             timeout=10).stdout.strip()
+        m = re.search(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(\.git)?/?$", url)
+        if m:
+            return f"{m.group(1)}/{m.group(2)}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def main():
+    info = {"version": os.environ.get("OMNIGRAB_VERSION") or datetime.now(timezone.utc).strftime("%Y.%m.%d.%H%M"),
+            "repo": repo()}
+    with open(os.path.join(ROOT, "app", "core", "build_info.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f)
+    print(f"OmniGrab build {info['version']}" + (f", updates from github.com/{info['repo']}" if info["repo"]
+          else " (no GitHub repository found, so this build will not check for updates)"))
+    if "--print-version" in sys.argv:
+        print(info["version"], file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

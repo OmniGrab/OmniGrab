@@ -1,0 +1,10 @@
+__pycache__/
+release/
+dist/
+build/
+*.spec
+!OmniGrab.spec
+website/downloads/*.zip
+.build-venv/
+app/core/build_info.json
+website/node_modules/

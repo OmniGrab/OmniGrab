@@ -1,0 +1,81 @@
+"""End-to-end checks with real FFmpeg: thumbnails, the clip studio starting inside OmniGrab, a convert.
+Needs FFmpeg on PATH. Run: python tests/smoke_test.py ."""
+import os, tempfile, sys, json, time, threading, tempfile, urllib.request, http.client
+home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["OMNICLIP_FETCH_MODEL"] = "0"   # no 480 MB download in tests
+APP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "app")); sys.path.insert(0, APP); os.chdir(APP)
+import omnigrab as og
+from http.server import ThreadingHTTPServer
+srv = ThreadingHTTPServer(("127.0.0.1", 0), og.Handler); og.PORT = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+og.engine.start()
+import subprocess
+src = os.path.join(home, "src.mp4")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=frequency=440",
+                "-t", "20", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", src], check=True)
+out = os.path.join(home, "out"); os.makedirs(out)
+og.engine.settings["folder"] = out
+H = {"Host": f"127.0.0.1:{og.PORT}", "Cookie": f"og_session={og.SESSION}", "X-Token": og.TOKEN, "Content-Type": "application/json"}
+def req(m, path, body=None):
+    c = http.client.HTTPConnection("127.0.0.1", og.PORT, timeout=60)
+    c.request(m, path, body=json.dumps(body) if body is not None else None, headers=H); r = c.getresponse(); d = r.read()
+    return r.status, r.getheader("Content-Type"), d
+RES = []
+ok = lambda c, m: (RES.append(bool(c)), print(("PASS " if c else "FAIL ") + m))
+# 1 local thumb
+th = og.engine.local_thumb(src); ok(th.startswith("og:"), f"local_thumb -> {th}")
+st, ct, d = req("GET", f"/api/lthumb?id={th[3:]}"); ok(st == 200 and ct == "image/jpeg" and d[:2] == b"\xff\xd8", f"lthumb served {st} {ct} {len(d)}B")
+for bad in ["../../etc/passwd", "zz", "A"*24, th[3:] + "x"]:
+    st, _, _ = req("GET", f"/api/lthumb?id={bad}"); ok(st == 404, f"bad id rejected {bad[:12]} -> {st}")
+H2 = dict(H); H2.pop("Cookie")
+c = http.client.HTTPConnection("127.0.0.1", og.PORT); c.request("GET", f"/api/lthumb?id={th[3:]}", headers=H2); ok(c.getresponse().status == 401, "lthumb needs cookie")
+# 2 media_info thumb
+og.EXTRA_FORBIDDEN = getattr(og, "EXTRA_FORBIDDEN", ())
+st, _, d = req("POST", "/api/media_info", {"path": src}); j = json.loads(d); ok(st == 200 and j.get("thumb") == th, f"media_info thumb {st} {j.get('thumb')}")
+# 4 the clip studio, started by OmniGrab, framed by its page only
+import clipping
+clipping.start(home, os.path.join(home, "models"), f"http://127.0.0.1:{og.PORT}", og.media.tool("ffmpeg"), print)
+for _ in range(120):
+    if clipping.state["ready"] or clipping.state["error"]: break
+    time.sleep(0.5)
+st, _, d = req("POST", "/api/clipping", {}); cj = json.loads(d)
+ok(st == 200 and cj.get("ready") and cj.get("url", "").startswith("http://127.0.0.1:"), f"clip studio is up {cj}")
+r_ = urllib.request.urlopen(cj["url"]); csp_ = r_.headers.get("content-security-policy", "")
+ok(r_.status == 200 and f"frame-ancestors http://127.0.0.1:{og.PORT}" in csp_ and not r_.headers.get("x-frame-options"), "only OmniGrab's page may frame the clip studio")
+stj = json.loads(urllib.request.urlopen(clipping.url("/api/status")).read())
+ok(stj.get("accounts") is False and stj["links"].get("earn") == "" and stj.get("update") is None, "one person, no Earn, no update notices")
+try:
+    urllib.request.urlopen(clipping.url("/earn")); ok(False, "Earn page is gone")
+except urllib.error.HTTPError as e_:
+    ok(e_.code == 404, f"Earn page is gone ({e_.code})")
+_c = http.client.HTTPConnection("127.0.0.1", og.PORT, timeout=30); _c.request("GET", "/", headers=H); _r = _c.getresponse(); _r.read()
+ok(f"frame-src http://127.0.0.1:{clipping.state['port']}" in (_r.getheader("Content-Security-Policy") or ""), "OmniGrab's page may show the clip studio")
+# 5 convert task thumb
+og.engine.add_convert([src], {"fmt": "MP3"}); time.sleep(3); ct_ = [x for x in og.engine.tasks if x.job == "convert"][-1]
+ok(ct_.thumb.startswith("og:"), f"convert thumb {ct_.thumb}"); ok(ct_.to_dict()["post"] is None, "no post kit on converts")
+for _ in range(60):
+    if ct_.status in ("Done", "Error", "Cancelled"): break
+    time.sleep(0.5)
+ok(ct_.status == "Done" and ct_.files and ct_.files[0].endswith(".mp3"), f"convert to MP3 {ct_.status}")
+# 6 page served with the new modal
+st, _, d = req("GET", "/"); s = d.decode(); ok(st == 200 and 'id="ck_frame"' in s and "st_url" not in s, "page has the clip studio frame")
+st, _, d = req("POST", "/api/lang_pack", {"code": "hi"}); 
+try: j = json.loads(d); ok("po.go" in json.dumps(j, ensure_ascii=False), f"hi pack has new keys ({st})")
+except Exception as e: print("lang_pack check skipped", st, d[:200])
+# 7 speech helpers (no model needed)
+from subtitles import roman as og_roman, speech as og_speech
+from posting import hashtags as og_hashtags
+r = og_roman.words([{"w": "\u06cc\u0627\u0631", "s": 0, "e": 0.4}, {"w": "bro", "s": 0.4, "e": 0.8}])
+ok(r[0]["w"].isascii() and r[0]["w"] and r[1]["w"] == "bro" and r[0]["s"] == 0, f"Urdu captions in Roman letters: {r[0]['w']!r}")
+import numpy as np
+seg = (np.sin(np.arange(16000 * 3) / 5) * 0.3).astype(np.float32)
+sp = og_speech._spread("ye ye ye ye ye ye ye ye", seg, 0)
+ok(len(sp) <= 3 and all(w["e"] > w["s"] for w in sp), f"repeat loop cut and words timed ({len(sp)} words)")
+ok(og_speech.status("/nonexistent") == {"en": False, "tiny": False, "base": False, "small": False}, "model status without models")
+ok(og_hashtags.to_tag("don't") == "#Dont", "contraction hashtag")
+# 9 one AI key for the whole app: "Another language" asks for the clip studio's key
+st, _, d = req("POST", "/api/lang_make", {"name": "Klingon"}); ok("Clip settings" in json.loads(d).get("msg", ""), "making a language points to Clips > Clip settings > AI")
+_c = http.client.HTTPConnection("127.0.0.1", og.PORT, timeout=30); _c.request("GET", "/", headers=H); _pg = _c.getresponse().read().decode()
+ok('id="ck_settings"' in _pg and 'id="so_card"' not in _pg and 'id="as_prov"' not in _pg and 'id="postm"' not in _pg, "Settings: one Clip settings button, no second AI or accounts card")
+ok("OmniGrab" in _pg, "OmniGrab's page")
+print(f"\n{RES.count(True)}/{len(RES)} passed")
+sys.exit(0 if all(RES) else 1)

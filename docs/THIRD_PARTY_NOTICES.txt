@@ -1,0 +1,39 @@
+OmniGrab uses these open-source projects:
+
+- yt-dlp (https://github.com/yt-dlp/yt-dlp), released into the public domain (Unlicense).
+- yt-dlp-ejs, the YouTube helper scripts that come with yt-dlp[default].
+- Deno (https://deno.com), MIT license. Optional. Installed by the user with winget (package "DenoLand.Deno").
+- sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), Apache License 2.0. The speech engine for captions and subtitles.
+  It is installed by the app (or included in the .exe). The speech models are downloaded on first use from the
+  sherpa-onnx releases on GitHub and checked against a fixed SHA-256:
+  - NVIDIA Parakeet TDT 0.6B v2 (English), CC-BY 4.0 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), Copyright NVIDIA.
+  - OpenAI Whisper tiny, base and small (other languages), MIT license (https://github.com/openai/whisper).
+- Parts of the clip studio (app/clipping/engine) and of subtitles/speech.py and subtitles/roman.py contain code
+  under the MIT License, Copyright (c) 2026 PeakCut contributors:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice
+  and this permission notice shall be included in all copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+- faster-whisper (https://github.com/SYSTRAN/faster-whisper), MIT license. Only used as a fallback on PCs that already
+  have it from an older OmniGrab.
+- FFmpeg (https://ffmpeg.org), licensed under LGPL/GPL depending on the build.
+  OmniGrab does not include FFmpeg or Deno. It asks the user to install them.
+- PyInstaller (https://pyinstaller.org) is used to package the .exe (GPL with a bootloader exception).
+
+All other trademarks mentioned belong to their respective owners.
+- Caption fonts in clipping/engine/studio/fonts, SIL Open Font License 1.1 (license texts next to them: OFL-*.txt):
+  Poppins ExtraBold (Indian Type Foundry), Anton (Vernon Adams), Archivo Black (Omnibus-Type).
+- Pillow (https://python-pillow.org), MIT-CMU license. Measures caption words so they line up exactly.
+- Used by the clip studio: FastAPI (MIT), Starlette (BSD-3-Clause), Uvicorn (BSD-3-Clause), SQLAlchemy (MIT),
+  HTTPX (BSD-3-Clause), NumPy (BSD-3-Clause), python-soundfile (BSD-3-Clause, with libsndfile under LGPL-2.1),
+  python-multipart (Apache-2.0), Pydantic (MIT).
+- Website only (bundled in website/js/, sources in website/src/, licenses in website/js/LICENSES.txt):
+  Three.js 0.187 (https://threejs.org), MIT license.
+  GSAP 3.15 with ScrollTrigger and SplitText (https://gsap.com), GSAP Standard "no charge" license (https://gsap.com/standard-license).
+  Lenis 1.3 (https://lenis.darkroom.engineering), MIT license.
